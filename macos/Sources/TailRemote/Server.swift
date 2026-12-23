@@ -157,8 +157,10 @@ actor HostHTTPServer {
             TailscaleProxyPeer.isTrustedLoopbackProxy(clientIP: $0, clientPort: $1, serverPort: $2)
         },
         localKey: String = LocalKeyStore.generateKey(),
-        localKeyURL: URL? = nil
+        localKeyURL: URL? = nil,
+        accessToken: String = "" // Empty rejects every remote viewer.
     ) {
+        self.directConfig = DirectNetworkConfig(token: accessToken)
         self.pacer = pacer
         self.listener = TailHTTPServer(host: "127.0.0.1", port: port, pacer: pacer)
         self.webRoot = webRoot
@@ -340,7 +342,10 @@ actor HostHTTPServer {
 
         let clientIP = headers["x-forwarded-for"]?.split(separator: ",").last?
             .trimmingCharacters(in: .whitespaces)
-        return await response(to: request, local: local, direct: false, origin: origin, clientIP: clientIP, hostHeader: host)
+        if local {
+            return await response(to: request, local: true, direct: false, origin: origin, clientIP: clientIP, hostHeader: host)
+        }
+        return await authenticatedResponse(to: request, direct: false, origin: origin, clientIP: clientIP ?? "", hostHeader: host)
     }
 
     func originMatches(_ actual: String?, expected: String) -> Bool {

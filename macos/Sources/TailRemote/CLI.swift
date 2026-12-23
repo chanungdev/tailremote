@@ -490,6 +490,7 @@ enum TailRemoteCLI {
         outKV("Host:     ", "macOS " + osStr + " (" + arch + "), codecs=" + (codecList.isEmpty ? "none" : codecList))
         puts(ready ? "Status:   Ready" : "Status:   Action required")
         outKV("URL:      ", url ?? "(unavailable)")
+        if let passcode = rawStr(direct, "token") { outKV("Passcode: ", passcode) }
         if directEnabled {
             printSection("Direct:   enabled (port " + String(directPort) + ")", directURLs)
         } else {

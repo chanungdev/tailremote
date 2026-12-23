@@ -373,7 +373,9 @@ final class TailscaleShareCard {
                 : (tunRequired ? lang.t("tailscale.tunRequired") : (showAI ? lang.t("ai.tailscaleFailed") : error))
             subtitleLabel.textColor = .systemOrange
         } else if state.remoteURL != nil {
-            subtitleLabel.stringValue = lang.t("share.scanOrCopy")
+            subtitleLabel.stringValue = state.directToken.isEmpty
+                ? lang.t("share.scanOrCopy")
+                : lang.t("share.passcode", ["code": state.directToken])
             subtitleLabel.textColor = .secondaryLabelColor
         } else {
             subtitleLabel.stringValue = lang.t("share.connecting")

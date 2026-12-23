@@ -61,7 +61,7 @@ final class HostHTTPServerTests: XCTestCase {
             }
         }, downloadLookup: { token in
             token == "known" ? (download, "文件 café.png") : nil
-        }, tailscaleProxyVerifier: { _, _, _ in true })
+        }, tailscaleProxyVerifier: { _, _, _ in true }, accessToken: secret)
         let instance = server!
         task = Task { try await instance.run() }
         try await instance.waitUntilListening()
@@ -359,16 +359,16 @@ final class HostHTTPServerTests: XCTestCase {
         XCTAssertEqual(try request(headers: ["Host": "unknown.test"]).status, 403)
         XCTAssertEqual(try request(headers: ["Host": "unknown.test", "X-Forwarded-For": "100.64.0.9"]).status, 403)
         XCTAssertEqual(try request(headers: ["Host": "host.tailnet.test:7443"]).status, 403)
-        let accepted = try request("/api/state", headers: ["host": "host.tailnet.test:7443", "x-forwarded-for": "100.64.0.9"])
+        let accepted = try request("/api/state", headers: ["host": "host.tailnet.test:7443", "x-forwarded-for": "100.64.0.9", "cookie": "tr_access=\(secret)"])
         XCTAssertEqual(accepted.status, 200)
         XCTAssertEqual(accepted.json["clientIP"] as? String, "100.64.0.9")
         XCTAssertEqual(accepted.json["local"] as? Bool, false)
         XCTAssertEqual(try request("/api/offer", method: "POST", headers: [
             "Host": "host.tailnet.test:7443", "X-Forwarded-For": "100.64.0.9",
-            "Origin": "https://host.tailnet.test:7443"
+            "Origin": "https://host.tailnet.test:7443", "Cookie": "tr_access=\(secret)"
         ]).status, 200)
         XCTAssertEqual(try request("/api/offer", method: "POST", headers: [
-            "Host": "host.tailnet.test:7443", "X-Forwarded-For": "100.64.0.9"
+            "Host": "host.tailnet.test:7443", "X-Forwarded-For": "100.64.0.9", "Cookie": "tr_access=\(secret)"
         ]).status, 403)
         for badOrigin in [[:], ["Origin": "http://attacker.test"]] {
             XCTAssertEqual(try request("/api/offer", method: "POST", headers: badOrigin).status, 403)
@@ -425,7 +425,8 @@ final class HostHTTPServerTests: XCTestCase {
             tailscaleProxyVerifier: { clientIP, clientPort, serverPort in
                 lock.lock(); observed = (clientIP, clientPort, serverPort); lock.unlock()
                 return true
-            }
+            },
+            accessToken: secret
         )
         let verifiedTask = Task { try await verifiedServer.run() }
         defer { verifiedTask.cancel() }
@@ -436,7 +437,8 @@ final class HostHTTPServerTests: XCTestCase {
 
         let ok = try request("/api/state", headers: [
             "Host": "host.tailnet.test:7443",
-            "X-Forwarded-For": "100.64.0.9"
+            "X-Forwarded-For": "100.64.0.9",
+            "Cookie": "tr_access=\(secret)"
         ], on: verifiedPort)
         XCTAssertEqual(ok.status, 200)
         XCTAssertEqual(ok.json["local"] as? Bool, false)
@@ -451,6 +453,48 @@ final class HostHTTPServerTests: XCTestCase {
 
         await verifiedServer.stop()
         _ = await verifiedTask.result
+    }
+
+    func testTailscaleRequiresPasscode() async throws {
+        await server.setRemoteURL(URL(string: "https://host.tailnet.test:7443"))
+        func tailnet(_ path: String, method: String = "GET", cookie: String? = nil, ip: String = "100.64.0.9", body: String = "") throws -> WireResponse {
+            var headers = ["Host": "host.tailnet.test:7443", "X-Forwarded-For": ip, "Origin": "https://host.tailnet.test:7443"]
+            headers["Cookie"] = cookie
+            return try request(path, method: method, headers: headers, body: Data(body.utf8))
+        }
+        // No passcode: the login page loads without host status, everything sensitive is refused.
+        let page = try tailnet("/")
+        XCTAssertEqual(page.status, 200)
+        XCTAssertFalse(String(decoding: page.body, as: UTF8.self).contains("__trInitialStatus"))
+        for (method, path) in [("GET", "/api/status"), ("POST", "/api/offer"), ("GET", "/api/clipboard"), ("GET", "/api/peers"),
+                               ("POST", "/api/files/upload"), ("GET", "/api/files/download?token=known"), ("POST", "/api/update/install")] {
+            let denied = try tailnet(path, method: method)
+            XCTAssertEqual(denied.status, 401, path)
+            XCTAssertEqual(denied.json["authRequired"] as? Bool, true)
+        }
+        // Host-to-host discovery still works.
+        XCTAssertEqual(try tailnet("/api/device").status, 200)
+        XCTAssertEqual(try tailnet("/api/control-state").status, 200)
+        // Direct's cookie name is not accepted here.
+        XCTAssertEqual(try tailnet("/api/status", cookie: "tr_direct=\(secret)").status, 401)
+
+        let login = try tailnet("/api/auth", method: "POST", body: "{\"token\":\"\(secret)\"}")
+        XCTAssertEqual(login.status, 200)
+        let cookie = try XCTUnwrap(login.headers["set-cookie"])
+        XCTAssertTrue(cookie.contains("; Secure"))
+        XCTAssertTrue(cookie.contains("HttpOnly"))
+        XCTAssertEqual(try tailnet("/api/status", cookie: "tr_access=\(secret)").status, 200)
+
+        for attempt in 0..<6 {
+            let wrong = try tailnet("/api/auth", method: "POST", ip: "100.64.0.66", body: "{\"token\":\"wrong\"}")
+            XCTAssertEqual(wrong.status, attempt < 5 ? 401 : 429)
+        }
+        // Rotating the passcode signs browsers out, even with Direct Network off.
+        try await server.configureDirect(DirectNetworkConfig(enabled: false, token: "ROTATED"))
+        XCTAssertEqual(try tailnet("/api/status", cookie: "tr_access=\(secret)").status, 401)
+        // No passcode configured must never mean open access.
+        try await server.configureDirect(DirectNetworkConfig(enabled: false, token: ""))
+        XCTAssertEqual(try tailnet("/api/status", cookie: "tr_access=").status, 401)
     }
 
     func testDirectCookieBootstrapAuthenticationAndSpoofedForwarding() async throws {

@@ -74,17 +74,30 @@ extension HostHTTPServer {
             recordAuthFailure(peerIP)
         }
 
+        return await authenticatedResponse(to: request, direct: true, origin: origin, clientIP: peerIP, hostHeader: host)
+    }
+
+    // MARK: - Passcode gate (Direct Network and Tailscale)
+
+    /// Device discovery between TailRemote hosts. No screen, input, clipboard, or file access.
+    private static let tailnetOpenPaths: Set<String> = ["/api/device", "/api/control-state"]
+
+    func authenticatedResponse(to request: HTTPRequest, direct: Bool, origin: String, clientIP peerIP: String, hostHeader host: String) async -> HostResponse {
+        if !direct && Self.tailnetOpenPaths.contains(request.path) {
+            return await response(to: request, local: false, direct: false, origin: origin, clientIP: peerIP, hostHeader: host)
+        }
+
         // Handle POST /api/auth before checking cookie.
         if request.path == "/api/auth" && request.method == "POST" {
-            guard originMatches(headers["origin"], expected: origin) else {
+            guard originMatches(request.headers["origin"], expected: origin) else {
                 return .error("Open this action from TailRemote.", status: 403)
             }
-            return await handleDirectAuth(request, peerIP: peerIP)
+            return await handleDirectAuth(request, peerIP: peerIP, direct: direct)
         }
 
         var authenticated = false
         var clearStaleCookie = false
-        if let cookieValue = extractDirectCookie(request) {
+        if let cookieValue = extractAccessCookie(request, direct: direct) {
             if let retryAfter = rateLimitRetryAfter(peerIP) {
                 return rateLimitedResponse(retryAfter: retryAfter)
             }
@@ -93,24 +106,24 @@ extension HostHTTPServer {
             } else {
                 recordAuthFailure(peerIP)
                 if let retryAfter = rateLimitRetryAfter(peerIP) {
-                    return rateLimitedResponse(retryAfter: retryAfter, clearCookie: true)
+                    return rateLimitedResponse(retryAfter: retryAfter, clearCookie: true, direct: direct)
                 }
                 clearStaleCookie = true
             }
         }
         if request.path.hasPrefix("/api/"), !authenticated {
             var extra: [String: String] = [:]
-            if clearStaleCookie { extra["Set-Cookie"] = makeClearDirectCookie() }
+            if clearStaleCookie { extra["Set-Cookie"] = makeClearCookie(direct: direct) }
             return .error("Authentication required.", status: 401, authRequired: true, extraHeaders: extra)
         }
-        if request.path == "/api/peers" {
+        if direct && request.path == "/api/peers" {
             return .error("Tailnet access required.", status: 403)
         }
 
-        let resp = await response(to: request, local: false, direct: true, origin: origin, clientIP: peerIP, hostHeader: host, inlineStatus: authenticated)
+        let resp = await response(to: request, local: false, direct: direct, origin: origin, clientIP: peerIP, hostHeader: host, inlineStatus: authenticated)
         if clearStaleCookie {
             var respHeaders = resp.headers
-            respHeaders["set-cookie"] = makeClearDirectCookie()
+            respHeaders["set-cookie"] = makeClearCookie(direct: direct)
             return HostResponse(status: resp.status, headers: respHeaders, body: resp.body, file: resp.file)
         }
         return resp
@@ -152,9 +165,9 @@ extension HostHTTPServer {
         return max(1, min(Int(Self.authWindowSeconds), remaining))
     }
 
-    private func rateLimitedResponse(retryAfter: Int, clearCookie: Bool = false) -> HostResponse {
+    private func rateLimitedResponse(retryAfter: Int, clearCookie: Bool = false, direct: Bool = true) -> HostResponse {
         var extra = ["Retry-After": String(retryAfter)]
-        if clearCookie { extra["Set-Cookie"] = makeClearDirectCookie() }
+        if clearCookie { extra["Set-Cookie"] = makeClearCookie(direct: direct) }
         return .error(
             "Too many failed attempts. Try again in a minute.",
             status: 429,
@@ -188,7 +201,7 @@ extension HostHTTPServer {
         authFailures.removeAll()
     }
 
-    private func handleDirectAuth(_ request: HTTPRequest, peerIP: String) async -> HostResponse {
+    private func handleDirectAuth(_ request: HTTPRequest, peerIP: String, direct: Bool) async -> HostResponse {
         if let retryAfter = rateLimitRetryAfter(peerIP) {
             return rateLimitedResponse(retryAfter: retryAfter)
         }
@@ -200,11 +213,11 @@ extension HostHTTPServer {
         } catch {
             return .error("Enter the passcode to connect.", status: 400, authRequired: true)
         }
-        return completeDirectAuth(body: body, peerIP: peerIP)
+        return completeDirectAuth(body: body, peerIP: peerIP, direct: direct)
     }
 
-    private func completeDirectAuth(body: Data, peerIP: String) -> HostResponse {
-        guard directConfig.enabled else {
+    private func completeDirectAuth(body: Data, peerIP: String, direct: Bool) -> HostResponse {
+        guard !direct || directConfig.enabled else {
             return .error("Direct access has expired.", status: 401, authRequired: true)
         }
         guard let dict = try? JSONObject.decode(body), let token = dict["token"] as? String else {
@@ -221,30 +234,35 @@ extension HostHTTPServer {
         clearAuthFailures(peerIP)
         do {
             return try .json(["ok": true], status: 200, extraHeaders: [
-                "Set-Cookie": makeDirectCookie(token: directConfig.token)
+                "Set-Cookie": makeDirectCookie(token: directConfig.token, direct: direct)
             ])
         } catch {
             return .error(error.localizedDescription, status: 500)
         }
     }
 
-    private func extractDirectCookie(_ request: HTTPRequest) -> String? {
+    private func extractAccessCookie(_ request: HTTPRequest, direct: Bool) -> String? {
         guard let cookieHeader = request.headers["cookie"] else { return nil }
         for part in cookieHeader.split(separator: ";") {
             let trimmed = part.trimmingCharacters(in: .whitespaces)
             guard let eq = trimmed.firstIndex(of: "=") else { continue }
-            if trimmed[..<eq] == Self.directCookieName {
+            if trimmed[..<eq] == Self.cookieName(direct: direct) {
                 return String(trimmed[trimmed.index(after: eq)...])
             }
         }
         return nil
     }
 
-    private func makeDirectCookie(token: String) -> String {
-        "\(Self.directCookieName)=\(token); HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000"
+    // Cookies ignore ports, so each listener has its own name. Tailscale Serve is always HTTPS.
+    private static func cookieName(direct: Bool) -> String {
+        direct ? directCookieName : "tr_access"
     }
 
-    private func makeClearDirectCookie() -> String {
-        "\(Self.directCookieName)=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0"
+    private func makeDirectCookie(token: String, direct: Bool = true) -> String {
+        "\(Self.cookieName(direct: direct))=\(token); HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000" + (direct ? "" : "; Secure")
+    }
+
+    private func makeClearCookie(direct: Bool) -> String {
+        "\(Self.cookieName(direct: direct))=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0" + (direct ? "" : "; Secure")
     }
 }

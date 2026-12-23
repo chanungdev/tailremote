@@ -44,7 +44,8 @@ final class HostHTTPServerServeAvailabilityTests: XCTestCase {
                 }
             },
             downloadLookup: { _ in nil },
-            tailscaleProxyVerifier: { _, _, _ in true }
+            tailscaleProxyVerifier: { _, _, _ in true },
+            accessToken: "A3K9M7"
         )
         let instance = server!
         task = Task { try await instance.run() }
@@ -90,7 +91,8 @@ final class HostHTTPServerServeAvailabilityTests: XCTestCase {
     private func serveHeaders(origin: String? = nil, extra: [String: String] = [:]) -> [String: String] {
         var headers = [
             "Host": serveHost,
-            "X-Forwarded-For": "100.64.0.99"
+            "X-Forwarded-For": "100.64.0.99",
+            "Cookie": "tr_access=A3K9M7"
         ]
         if let origin { headers["Origin"] = origin }
         for (k, v) in extra { headers[k] = v }

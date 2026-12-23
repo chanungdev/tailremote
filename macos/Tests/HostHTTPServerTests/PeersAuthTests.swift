@@ -157,7 +157,7 @@ final class PeersAuthTests: XCTestCase {
         let tsResp = try request(
             "/api/peers",
             hostHeader: "mac.ts.net:7443",
-            headers: ["X-Forwarded-For": "100.64.0.99"],
+            headers: ["X-Forwarded-For": "100.64.0.99", "Cookie": "tr_access=\(directToken)"],
             on: mainPort
         )
         XCTAssertEqual(tsResp.status, 200)
@@ -217,6 +217,7 @@ final class PeersAuthTests: XCTestCase {
             hostHeader: "mac.ts.net:7443",
             headers: [
                 "X-Forwarded-For": "100.64.0.99",
+                "Cookie": "tr_access=\(directToken)",
                 "Origin": "https://mac.ts.net:7443",
                 "Content-Type": "application/json",
             ],

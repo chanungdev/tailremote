@@ -112,6 +112,7 @@ extension AppLanguage {
     time.minAgo
     time.hourAgo
     time.dayAgo
+    share.passcode
     """
 
     private static let rawTables: [(String, String)] = [
@@ -186,6 +187,7 @@ extension AppLanguage {
         {n}m ago
         {n}h ago
         {n}d ago
+        Passcode: {code}
         """),
         ("zh-Hans", """
         TailRemote · 仅本地
@@ -258,6 +260,7 @@ extension AppLanguage {
         {n} 分钟前
         {n} 小时前
         {n} 天前
+        访问口令：{code}
         """),
         ("zh-Hant", """
         TailRemote · 僅本機
@@ -330,6 +333,7 @@ extension AppLanguage {
         {n} 分鐘前
         {n} 小時前
         {n} 天前
+        存取密碼：{code}
         """),
         ("ja", """
         TailRemote · ローカル
@@ -402,6 +406,7 @@ extension AppLanguage {
         {n}分前
         {n}時間前
         {n}日前
+        パスコード: {code}
         """),
         ("ko", """
         TailRemote · 로컬
@@ -474,6 +479,7 @@ extension AppLanguage {
         {n}분 전
         {n}시간 전
         {n}일 전
+        비밀번호: {code}
         """),
         ("de", """
         TailRemote · Lokal
@@ -546,6 +552,7 @@ extension AppLanguage {
         vor {n} Min.
         vor {n} Std.
         vor {n} T.
+        Zugangscode: {code}
         """),
         ("fr", """
         TailRemote · Local
@@ -618,6 +625,7 @@ extension AppLanguage {
         il y a {n} min
         il y a {n} h
         il y a {n} j
+        Code d’accès : {code}
         """),
         ("es", """
         TailRemote · Local
@@ -690,6 +698,7 @@ extension AppLanguage {
         hace {n} min
         hace {n} h
         hace {n} d
+        Código de acceso: {code}
         """),
         ("pt", """
         TailRemote · Local
@@ -762,6 +771,7 @@ extension AppLanguage {
         há {n} min
         há {n} h
         há {n} d
+        Código de acesso: {code}
         """),
     ]
 }

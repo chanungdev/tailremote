@@ -134,7 +134,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     return (entry.url, entry.name)
                 }
             },
-            localKeyURL: uiTestMode ? nil : LocalKeyStore.defaultURL
+            localKeyURL: uiTestMode ? nil : LocalKeyStore.defaultURL,
+            accessToken: uiTestMode ? host.directConfig.token : host.ensureAccessToken()
         )
         host.onDirectConfigChanged = { [server] config, done in
             guard let server else { done(nil); return }

@@ -186,9 +186,9 @@ final class MediaEngine {
         return sessions.values.contains { $0.viewer?.TailscaleIPs?.contains(address) == true }
     }
 
-    func endDirectViewers() {
+    func endDirectViewers(includingTailnet: Bool = false) {
         var ids: [String] = []
-        for (id, session) in sessions where session.direct { ids.append(id) }
+        for (id, session) in sessions where session.direct || includingTailnet { ids.append(id) }
         for id in ids { close(sessionID: id) }
     }
 

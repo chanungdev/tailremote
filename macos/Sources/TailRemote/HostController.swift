@@ -85,6 +85,16 @@ final class HostController {
         }
     }
 
+    /// Tailscale viewers need the passcode too, so it must exist even when Direct Network is off.
+    func ensureAccessToken() -> String {
+        if directConfig.token.isEmpty {
+            directConfig.token = DirectNetworkConfig.generateToken()
+            do { try SettingsStore.saveDirectNetwork(directConfig) }
+            catch { NSLog("TailRemote passcode: %@", error.localizedDescription) }
+        }
+        return directConfig.token
+    }
+
     @inline(never)
     private func buildNextDirectConfig(enabled: Bool?, port: UInt16?, rotateToken: Bool) throws -> DirectNetworkConfig {
         var next = directConfig
@@ -95,7 +105,7 @@ final class HostController {
             }
             next.port = port
         }
-        if rotateToken || (next.enabled && next.token.isEmpty) {
+        if rotateToken || next.token.isEmpty {
             next.token = DirectNetworkConfig.generateToken()
         }
         return next
@@ -158,8 +168,9 @@ final class HostController {
             }
             do {
                 try SettingsStore.saveDirectNetwork(next)
-                if !next.enabled || next.token != self.directConfig.token {
-                    self.media.endDirectViewers()
+                let tokenChanged = next.token != self.directConfig.token
+                if !next.enabled || tokenChanged {
+                    self.media.endDirectViewers(includingTailnet: tokenChanged)
                 }
                 self.directListening = next.enabled
                 self.directConfig = next
