@@ -7,6 +7,9 @@ import ApplicationServices
 /// `navigator.keyboard.lock()`. So we remove ⌘/⌃/⌥ from the key event itself. Neither macOS nor the
 /// browser then sees a shortcut, while the page still knows the modifier is down from its own key
 /// event and adds it back on the wire (`wireModMask` in web/input.js).
+///
+/// The event is taken out of the system stream and posted straight to the browser: editing it in
+/// place still lets macOS act on some shortcuts (⌘Space).
 final class ShortcutCapture: @unchecked Sendable {
     static let shared = ShortcutCapture()
 
@@ -20,6 +23,15 @@ final class ShortcutCapture: @unchecked Sendable {
     private var tap: CFMachPort?
     private var observer: NSObjectProtocol?
     private var captured = Set<Int64>() // Tap thread only.
+    private var lastResult = "no shortcut pressed in a browser yet"
+
+    /// For `tailremote status`. Describes the last decision, never which key was pressed.
+    @MainActor var statusText: String {
+        if !isEnabled { return "off (menu bar)" }
+        if !AXIsProcessTrusted() { return "needs Accessibility permission" }
+        let (port, last) = lock.withLock { (tap, lastResult) }
+        return port == nil ? "waiting for a browser window" : "ready; last: " + last
+    }
 
     @MainActor var isEnabled: Bool {
         get { !UserDefaults.standard.bool(forKey: Self.disabledKey) }
@@ -78,8 +90,8 @@ final class ShortcutCapture: @unchecked Sendable {
             tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
             eventsOfInterest: CGEventMask(mask),
             callback: { _, type, event, refcon in
-                Unmanaged<ShortcutCapture>.fromOpaque(refcon!).takeUnretainedValue().handle(type, event)
-                return Unmanaged.passUnretained(event)
+                let redirected = Unmanaged<ShortcutCapture>.fromOpaque(refcon!).takeUnretainedValue().handle(type, event)
+                return redirected ? nil : Unmanaged.passUnretained(event)
             },
             userInfo: Unmanaged.passUnretained(self).toOpaque()
         ), let source = CFMachPortCreateRunLoopSource(nil, port, 0) else {
@@ -98,40 +110,52 @@ final class ShortcutCapture: @unchecked Sendable {
         thread.start()
     }
 
-    private func handle(_ type: CGEventType, _ event: CGEvent) {
+    /// Returns true when the event went to the viewer and must not reach macOS.
+    private func handle(_ type: CGEventType, _ event: CGEvent) -> Bool {
         let (pid, port) = lock.withLock { (browserPID, tap) }
         let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
         switch type {
         case .tapDisabledByTimeout:
             if pid != nil, let port { CGEvent.tapEnable(tap: port, enable: true) }
+            return false
         case .keyDown:
             let repeating = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
             if !(repeating && captured.contains(keyCode)) {
                 captured.remove(keyCode)
-                guard let pid, Self.shouldCapture(keyCode: keyCode, flags: event.flags),
-                      Self.viewerHasFocus(pid) else { return }
+                guard let pid, Self.shouldCapture(keyCode: keyCode, flags: event.flags) else { return false }
+                let problem = Self.focusProblem(pid)
+                lock.withLock { lastResult = problem ?? "sent to remote" }
+                guard problem == nil else { return false }
                 captured.insert(keyCode)
             }
-            event.flags.subtract(Self.modifiers)
+            // macOS does not deliver redirected events that carry the repeat flag.
+            event.setIntegerValueField(.keyboardEventAutorepeat, value: 0)
         case .keyUp:
             // AppKit withholds key-up while ⌘ is down; without the flag the page gets it.
-            if captured.remove(keyCode) != nil { event.flags.subtract(Self.modifiers) }
+            guard captured.remove(keyCode) != nil else { return false }
         default:
-            break
+            return false
         }
+        guard let pid else { return false }
+        event.flags.subtract(Self.modifiers)
+        event.postToPid(pid)
+        return true
     }
 
-    private static func viewerHasFocus(_ pid: pid_t) -> Bool {
+    /// Nil when the remote screen has the keyboard, otherwise why not.
+    private static func focusProblem(_ pid: pid_t) -> String? {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.1)
         var window: CFTypeRef?
         guard AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &window) == .success,
-              let window else { return false }
+              let window else { return "kept local, browser window not readable" }
         let element = window as! AXUIElement
         AXUIElementSetMessagingTimeout(element, 0.1)
         // Any page can choose its title, so the URL (set by the browser) decides who may get shortcuts.
-        guard let url = string(element, kAXDocumentAttribute), isViewerURL(url) else { return false }
-        return string(element, kAXTitleAttribute)?.contains(focusMarker) == true
+        guard let url = string(element, kAXDocumentAttribute), !url.isEmpty else { return "kept local, window URL not readable" }
+        guard isViewerURL(url) else { return "kept local, not a TailRemote address" }
+        guard string(element, kAXTitleAttribute)?.contains(focusMarker) == true else { return "kept local, remote screen not focused" }
+        return nil
     }
 
     private static func string(_ element: AXUIElement, _ attribute: String) -> String? {
