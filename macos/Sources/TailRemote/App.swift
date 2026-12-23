@@ -137,6 +137,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             localKeyURL: uiTestMode ? nil : LocalKeyStore.defaultURL,
             accessToken: uiTestMode ? host.directConfig.token : host.ensureAccessToken()
         )
+        if !uiTestMode { ShortcutCapture.shared.start() }
         host.onDirectConfigChanged = { [server] config, done in
             guard let server else { done(nil); return }
             Task {
@@ -368,6 +369,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if host.networkError != nil {
             menu.addItem(withTitle: AppLanguage.t("menu.connectTailscale"), action: #selector(connectAgain), keyEquivalent: "").target = self
         }
+        let captureItem = menu.addItem(withTitle: AppLanguage.t("menu.captureShortcuts"), action: #selector(toggleShortcutCapture), keyEquivalent: "")
+        captureItem.target = self
+        captureItem.state = ShortcutCapture.shared.isEnabled ? .on : .off
         let updateTitle: String?
         switch updater.state {
         case .available(let release):
@@ -387,6 +391,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         menu.addItem(withTitle: AppLanguage.t("menu.quit"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     }
+
+    @objc private func toggleShortcutCapture() { ShortcutCapture.shared.isEnabled.toggle() }
 
     @objc private func checkForUpdates() {
         showMainWindow(refreshPeers: false)

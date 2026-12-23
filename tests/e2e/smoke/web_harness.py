@@ -480,6 +480,38 @@ def run_swap_ctrl_cmd_check(
             or res.get("storedOff") != "0"
         ):
             raise RuntimeError(f"Cross-OS Swap Ctrl / Cmd E2E check failed: {res!r}")
+
+        # macOS ShortcutCapture strips the modifier flag from the key event; the wire must still say Cmd+Tab.
+        cdp.call("Emulation.setFocusEmulationEnabled", {"enabled": True}, session_id)
+        stripped = cdp.evaluate(
+            """(async () => {
+              const stage = document.getElementById('stage');
+              const fire = (type, code, key, metaKey) =>
+                stage.dispatchEvent(new KeyboardEvent(type, { code, key, metaKey, cancelable: true, bubbles: true }));
+              const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+              stage.focus();
+              await settle();
+              const focusedTitle = document.title;
+              window.__swapKeyFrames.length = 0;
+              fire('keydown', 'MetaLeft', 'Meta', true);
+              fire('keydown', 'Tab', 'Tab', false);
+              fire('keyup', 'Tab', 'Tab', false);
+              fire('keyup', 'MetaLeft', 'Meta', false);
+              const frames = window.__swapKeyFrames.map((f) => [f.op, f.mods, f.code]);
+              stage.blur();
+              await settle();
+              const blurredTitle = document.title;
+              stage.focus();
+              return { frames, focusedTitle, blurredTitle };
+            })()""",
+            session_id,
+        )
+        if (
+            stripped.get("frames") != [[5, 8, "MetaLeft"], [5, 8, "Tab"], [6, 8, "Tab"], [6, 0, "MetaLeft"]]
+            or not stripped.get("focusedTitle", "").endswith("TailRemote\u2060")
+            or not stripped.get("blurredTitle", "").endswith("TailRemote")
+        ):
+            raise RuntimeError(f"macOS shortcut capture E2E check failed: {stripped!r}")
     finally:
         cdp.evaluate(
             """(() => {

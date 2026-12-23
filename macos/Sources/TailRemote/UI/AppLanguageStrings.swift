@@ -113,6 +113,7 @@ extension AppLanguage {
     time.hourAgo
     time.dayAgo
     share.passcode
+    menu.captureShortcuts
     """
 
     private static let rawTables: [(String, String)] = [
@@ -188,6 +189,7 @@ extension AppLanguage {
         {n}h ago
         {n}d ago
         Passcode: {code}
+        Send Mac Shortcuts to Remote
         """),
         ("zh-Hans", """
         TailRemote · 仅本地
@@ -261,6 +263,7 @@ extension AppLanguage {
         {n} 小时前
         {n} 天前
         访问口令：{code}
+        将 Mac 快捷键发送到远程
         """),
         ("zh-Hant", """
         TailRemote · 僅本機
@@ -334,6 +337,7 @@ extension AppLanguage {
         {n} 小時前
         {n} 天前
         存取密碼：{code}
+        將 Mac 快速鍵傳送至遠端
         """),
         ("ja", """
         TailRemote · ローカル
@@ -407,6 +411,7 @@ extension AppLanguage {
         {n}時間前
         {n}日前
         パスコード: {code}
+        Mac のショートカットをリモートに送信
         """),
         ("ko", """
         TailRemote · 로컬
@@ -480,6 +485,7 @@ extension AppLanguage {
         {n}시간 전
         {n}일 전
         비밀번호: {code}
+        Mac 단축키를 원격으로 보내기
         """),
         ("de", """
         TailRemote · Lokal
@@ -553,6 +559,7 @@ extension AppLanguage {
         vor {n} Std.
         vor {n} T.
         Zugangscode: {code}
+        Mac-Kurzbefehle an Remote senden
         """),
         ("fr", """
         TailRemote · Local
@@ -626,6 +633,7 @@ extension AppLanguage {
         il y a {n} h
         il y a {n} j
         Code d’accès : {code}
+        Envoyer les raccourcis Mac à distance
         """),
         ("es", """
         TailRemote · Local
@@ -699,6 +707,7 @@ extension AppLanguage {
         hace {n} h
         hace {n} d
         Código de acceso: {code}
+        Enviar atajos del Mac al remoto
         """),
         ("pt", """
         TailRemote · Local
@@ -772,6 +781,7 @@ extension AppLanguage {
         há {n} h
         há {n} d
         Código de acesso: {code}
+        Enviar atalhos do Mac ao remoto
         """),
     ]
 }

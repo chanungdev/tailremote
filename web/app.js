@@ -71,6 +71,19 @@ function startViewer() {
   let viewerHz = 60;
   let selectionGeneration = 0;
 
+  // The invisible mark tells TailRemote.app on this Mac (ShortcutCapture.swift) that the remote
+  // screen has the keyboard, so it can keep macOS from handling the shortcuts itself.
+  let viewerTitle = '';
+  const syncTitle = () => {
+    if (!viewerTitle) return;
+    const focused = document.hasFocus() && stage.contains(document.activeElement);
+    document.title = viewerTitle + (focused ? '\u2060' : '');
+  };
+  for (const type of ['focus', 'blur']) {
+    // Blur fires before activeElement changes.
+    window.addEventListener(type, () => queueMicrotask(syncTitle), true);
+  }
+
   const getHost = () => host;
   const getDisplay = () => display;
   const syncCursorBaked = () => {
@@ -406,10 +419,11 @@ function startViewer() {
     const path = '/display/' + encodeURIComponent(display.id);
     if (push) history.pushState(null, '', path);
     else if (location.pathname !== path) history.replaceState(null, '', path);
-    document.title =
+    viewerTitle =
       host.displays.length > 1
         ? host.name + ' · ' + display.name + ' · TailRemote'
         : host.name + ' · TailRemote';
+    syncTitle();
     if (!touchViewer) zoom.setViewMode(prefs.view);
     setLabel('displayButton', display.name);
     $('displayButton').title = t('toolbar.displayTitle');
