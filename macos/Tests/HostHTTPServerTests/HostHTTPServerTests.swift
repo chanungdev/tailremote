@@ -492,6 +492,14 @@ final class HostHTTPServerTests: XCTestCase {
         // Rotating the passcode signs browsers out, even with Direct Network off.
         try await server.configureDirect(DirectNetworkConfig(enabled: false, token: "ROTATED"))
         XCTAssertEqual(try tailnet("/api/status", cookie: "tr_access=\(secret)").status, 401)
+        // A request already in flight must not outlive the passcode it was accepted with.
+        let slow = try TCPClient(port: port)
+        try slow.write("POST /api/offer HTTP/1.1\r\nHost: host.tailnet.test:7443\r\nX-Forwarded-For: 100.64.0.9\r\n"
+            + "Origin: https://host.tailnet.test:7443\r\nCookie: tr_access=ROTATED\r\nContent-Length: 2\r\n\r\n{")
+        try await Task.sleep(nanoseconds: 300_000_000)
+        try await server.configureDirect(DirectNetworkConfig(enabled: false, token: "AGAIN"))
+        try slow.write("}")
+        XCTAssertEqual(try slow.response().status, 401)
         // No passcode configured must never mean open access.
         try await server.configureDirect(DirectNetworkConfig(enabled: false, token: ""))
         XCTAssertEqual(try tailnet("/api/status", cookie: "tr_access=").status, 401)

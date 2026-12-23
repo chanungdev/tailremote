@@ -227,6 +227,10 @@ extension HostController {
                 hostIPs = link.hostIPs
                 viewer = link.viewer
             }
+            // Last check before the session is registered; a later rotation closes registered sessions.
+            guard req.local || req.directToken == directConfig.token else {
+                throw PlatformError("Access has expired.", status: 401)
+            }
             let result = try await media.answer(
                 sdp: parsed.sdp, displayID: parsed.display, fps: parsed.fps,
                 maxBitrateMbps: parsed.maxBitrateMbps, showCursor: parsed.showCursor,

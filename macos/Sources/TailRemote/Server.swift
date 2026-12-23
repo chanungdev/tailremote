@@ -501,12 +501,17 @@ actor HostHTTPServer {
             }
             // JSON can encode each clipboard byte as a six-byte Unicode escape.
             let maxBytes = request.path == "/api/clipboard" ? (12 * 1024 * 1024 + 4096) : (512 * 1024)
-            let token = direct ? directConfig.token : nil
+            let token = local ? nil : directConfig.token
             do {
+                let body = try await request.readBodyData(maxBytes: maxBytes)
+                // The passcode may have been rotated while the body was arriving.
+                guard local || token == directConfig.token else {
+                    return .error("Authentication required.", status: 401, authRequired: true)
+                }
                 let input = HostRequest(
                     method: request.method,
                     path: request.path,
-                    body: try await request.readBodyData(maxBytes: maxBytes),
+                    body: body,
                     local: local,
                     direct: direct,
                     directToken: token,
@@ -537,7 +542,7 @@ actor HostHTTPServer {
                    body: Data(),
                    local: local,
                    direct: direct,
-                   directToken: direct ? directConfig.token : nil,
+                   directToken: local ? nil : directConfig.token,
                    clientIP: clientIP,
                    hostHeader: hostHeader
                )),
