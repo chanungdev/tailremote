@@ -59,6 +59,15 @@ struct DirectNetworkConfig: Equatable, Sendable {
         return true
     }
 
+    /// Chosen by the user. The characters are safe in a cookie, a share link, and JSON.
+    static func isValidCustomToken(_ token: String) -> Bool {
+        (8...64).contains(token.utf8.count) && token.utf8.allSatisfy {
+            (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || "-._~".utf8.contains($0)
+        }
+    }
+
+    static let customTokenRule = "The passcode must be 8-64 characters: letters, digits, and - . _ ~"
+
     static func normalizeShortCandidate(_ candidate: String) -> String {
         var out = [UInt8]()
         out.reserveCapacity(candidate.utf8.count)

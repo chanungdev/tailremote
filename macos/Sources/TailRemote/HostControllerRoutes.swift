@@ -77,6 +77,7 @@ extension HostController {
             let wakeable = wakeablePeersPayload(localLANs: localLANs)
             if !wakeable.isEmpty { status["wakeablePeers"] = wakeable }
         }
+        if req.local { status["shortcuts"] = ShortcutCapture.shared.statusText }
         if let error = media.lastSessionError { status["lastSessionError"] = error }
         return status
     }
@@ -121,7 +122,7 @@ extension HostController {
     }
 
     @inline(never)
-    func parseDirectPost(_ req: HostRequest) throws -> (enabled: Bool?, port: UInt16?, rotateToken: Bool) {
+    func parseDirectPost(_ req: HostRequest) throws -> (enabled: Bool?, port: UInt16?, token: String?, rotateToken: Bool) {
         guard req.local else { throw PlatformError("Local access required.", status: 403) }
         let body = try JSONObject.decode(req.body)
         let enabled = try JSONObject.optBool(body, "enabled")
@@ -133,7 +134,7 @@ extension HostController {
             }
             portValue = UInt16(p)
         }
-        return (enabled, portValue, rotateToken)
+        return (enabled, portValue, try JSONObject.optString(body, "token"), rotateToken)
     }
 
     private struct ParsedOffer {

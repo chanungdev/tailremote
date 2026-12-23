@@ -505,6 +505,18 @@ final class HostHTTPServerTests: XCTestCase {
         XCTAssertEqual(try tailnet("/api/status", cookie: "tr_access=").status, 401)
     }
 
+    func testCustomPasscodeRules() async throws {
+        for good in ["my-pass.word_1~", "12345678", String(repeating: "a", count: 64)] {
+            XCTAssertTrue(DirectNetworkConfig.isValidCustomToken(good), good)
+        }
+        for bad in ["", "short12", String(repeating: "a", count: 65), "has space", "semi;colon", "quote\"aaaa", "a/b/c/d/e", "비밀번호비밀번호"] {
+            XCTAssertFalse(DirectNetworkConfig.isValidCustomToken(bad), bad)
+        }
+        // Unlike generated codes, a chosen passcode is case-sensitive.
+        XCTAssertTrue(DirectNetworkConfig.tokenMatches("MyPass-01", expected: "MyPass-01"))
+        XCTAssertFalse(DirectNetworkConfig.tokenMatches("mypass-01", expected: "MyPass-01"))
+    }
+
     func testDirectCookieBootstrapAuthenticationAndSpoofedForwarding() async throws {
         let directPort = try unusedPort()
         try await direct(directPort)

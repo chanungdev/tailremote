@@ -73,7 +73,8 @@ enum TailRemoteCLI {
           tailremote display remove          Remove the virtual display
           tailremote direct on [--port N]    Enable Direct Network (LAN / VPN) listener
           tailremote direct off              Disable Direct Network listener
-          tailremote direct rotate-token     Generate a new Direct Network access token
+          tailremote direct set-token [CODE] Choose the passcode (asks if CODE is omitted)
+          tailremote direct rotate-token     Generate a new random passcode
           tailremote wake <peer|mac>         Send Wake-on-LAN packet to an offline peer or MAC
           tailremote --help                  Show this help message
 
@@ -277,11 +278,12 @@ enum TailRemoteCLI {
     @inline(never)
     private static func runDirect(args: [String]) -> Int32 {
         guard let action = args.first else {
-            return failC("Usage: tailremote direct on [--port N] | off | rotate-token")
+            return failC("Usage: tailremote direct on [--port N] | off | set-token [CODE] | rotate-token")
         }
         var setEnabled: Bool?
         var setPort: Int?
         var rotateToken = false
+        var setToken: String?
         let json: String
         switch action {
         case "on":
@@ -295,6 +297,13 @@ enum TailRemoteCLI {
         case "off":
             setEnabled = false
             json = "{\"enabled\":false}"
+        case "set-token":
+            let token = args.count > 1 ? args[1] : getpass("New passcode: ").map { String(cString: $0) } ?? ""
+            guard DirectNetworkConfig.isValidCustomToken(token) else {
+                return fail(DirectNetworkConfig.customTokenRule)
+            }
+            setToken = token
+            json = "{\"token\":\"" + token + "\"}"
         case "rotate-token":
             rotateToken = true
             json = "{\"rotateToken\":true}"
@@ -313,7 +322,9 @@ enum TailRemoteCLI {
                 }
                 cfg.port = UInt16(port)
             }
-            if rotateToken || (cfg.enabled && cfg.token.isEmpty) {
+            if let setToken {
+                cfg.token = setToken
+            } else if rotateToken || (cfg.enabled && cfg.token.isEmpty) {
                 cfg.token = DirectNetworkConfig.generateToken()
             }
             do {
@@ -337,6 +348,7 @@ enum TailRemoteCLI {
             }
             let enabled = boolVal(obj, "enabled")
             let port = optInt(obj, "port") ?? Int(DirectNetworkConfig.defaultPort)
+            if setToken != nil || rotateToken { puts("Passcode changed. Existing viewers were signed out.") }
             let state = enabled ? "enabled" : "disabled"
             outKV("Direct:   ", state + " (port " + String(port) + ")")
             let urls = strsVal(obj, "urls")
@@ -491,6 +503,7 @@ enum TailRemoteCLI {
         puts(ready ? "Status:   Ready" : "Status:   Action required")
         outKV("URL:      ", url ?? "(unavailable)")
         if let passcode = rawStr(direct, "token") { outKV("Passcode: ", passcode) }
+        if let shortcuts = rawStr(status, "shortcuts") { outKV("Shortcuts:", " " + shortcuts) }
         if directEnabled {
             printSection("Direct:   enabled (port " + String(directPort) + ")", directURLs)
         } else {
